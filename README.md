@@ -12,6 +12,6 @@ AI-конструктор для меблевих технологів: фото
 
 У Netlify → Project configuration → Environment variables потрібна змінна:
 `ANTHROPIC_API_KEY` — ключ Claude API (той самий, що на сервері accord-gf, або новий з console.anthropic.com).
-`OPENAI_API_KEY` більше не потрібен.
+`OPENAI_API_KEY` більше не використовується, його можна видалити з Netlify.
 
 Тести: `npm test`.
