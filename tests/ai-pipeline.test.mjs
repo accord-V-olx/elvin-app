@@ -10,6 +10,10 @@ import { buildOrder } from "../engine/order-builder.js";
 
 // Minimal JSON-schema check for the subset used by Elvin.
 function validate(schema, value, path = "$") {
+  if (schema.anyOf) {
+    const fits = schema.anyOf.some(sub => validate(sub, value, path).length === 0);
+    return fits ? [] : [path + ": " + JSON.stringify(value) + " matches no anyOf option"];
+  }
   const errors = [];
   const types = [].concat(schema.type);
   const typeOf = v => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
@@ -64,6 +68,20 @@ test("schema is strict (additionalProperties:false, all required)", () => {
       for (const [k, v] of Object.entries(s.properties || {})) walk(v, path + "." + k);
     }
     if (s.items) walk(s.items, path + "[]");
+    (s.anyOf || []).forEach((sub, i) => walk(sub, path + "|" + i));
+  })(RESPONSE_SCHEMA, "$");
+  assert.deepEqual(problems, []);
+});
+
+test("schema has no enum on a multi-type node (Claude rejects it with 400)", () => {
+  const problems = [];
+  (function walk(s, path) {
+    if (!s || typeof s !== "object") return;
+    if (s.enum && Array.isArray(s.type)) problems.push(path);
+    if (s.enum && s.enum.includes(null)) problems.push(path + ": null in enum");
+    for (const [k, v] of Object.entries(s.properties || {})) walk(v, path + "." + k);
+    if (s.items) walk(s.items, path + "[]");
+    (s.anyOf || []).forEach((sub, i) => walk(sub, path + "|" + i));
   })(RESPONSE_SCHEMA, "$");
   assert.deepEqual(problems, []);
 });
@@ -126,7 +144,7 @@ test("interiorFromAI: shapes", () => {
 test("every construction enum value is understood by the Engine", () => {
   const c = RESPONSE_SCHEMA.properties.project.properties.construction.properties;
   const base = aiAnswer(null);
-  for (const side of c.side_panels.enum.filter(Boolean)) {
+  for (const side of c.side_panels.anyOf[0].enum) {
     const bottom = side === "full_height" ? "inset" : "full_width";
     const r = buildWardrobe({ ...base, project: { ...base.project, construction: { ...base.project.construction, side_panels: side, bottom_type: bottom } } });
     assert.equal(r.parts.filter(p => ["side", "top", "bottom"].includes(p.role)).length, 4, side);
