@@ -3,7 +3,7 @@
 // simulated and first validated against the same strict schema Claude gets.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RESPONSE_SCHEMA } from "../ai/analysis-schema.js";
+import { RESPONSE_SCHEMA, CLAUDE_SCHEMA, restoreNulls, UNKNOWN_NUMBER, UNKNOWN_STRING, UNKNOWN_CHOICE } from "../ai/analysis-schema.js";
 import { buildWardrobe } from "../engine/wardrobe-engine.js";
 import { interiorFromAI } from "../engine/interior-from-ai.js";
 import { buildOrder } from "../engine/order-builder.js";
@@ -84,6 +84,51 @@ test("schema has no enum on a multi-type node (Claude rejects it with 400)", () 
     (s.anyOf || []).forEach((sub, i) => walk(sub, path + "|" + i));
   })(RESPONSE_SCHEMA, "$");
   assert.deepEqual(problems, []);
+});
+
+function countUnions(schema) {
+  let n = 0;
+  (function walk(s) {
+    if (!s || typeof s !== "object") return;
+    if (Array.isArray(s.type) || s.anyOf) n++;
+    for (const v of Object.values(s.properties || {})) walk(v);
+    if (s.items) walk(s.items);
+    (s.anyOf || []).forEach(walk);
+  })(schema);
+  return n;
+}
+
+test("schema sent to Claude has at most 16 union-typed parameters (API limit)", () => {
+  assert.ok(countUnions(CLAUDE_SCHEMA) <= 16, "unions: " + countUnions(CLAUDE_SCHEMA));
+});
+
+// What Claude sends for an answer under CLAUDE_SCHEMA: null -> stand-in value
+// wherever the field became a single type there.
+function asClaudeSends(value, s = RESPONSE_SCHEMA, c = CLAUDE_SCHEMA) {
+  if (value === null) {
+    if (c.type === "number") return UNKNOWN_NUMBER;
+    if (c.type === "string" && c.enum) return UNKNOWN_CHOICE;
+    if (c.type === "string") return UNKNOWN_STRING;
+    return null;
+  }
+  if (Array.isArray(value)) return value.map(v => asClaudeSends(v, s.items, c.items));
+  if (typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, asClaudeSends(v, s.properties[k], c.properties[k])]));
+  return value;
+}
+
+test("Claude stand-in values are turned back into null", () => {
+  const nulled = aiAnswer(null);
+  Object.assign(nulled.project, { name: null, width_mm: null });
+  Object.assign(nulled.project.construction, { top_type: null, plinth_height_mm: null, facade_type: null });
+  for (const answer of [nulled, aiAnswer(petrash)]) {
+    const fromClaude = asClaudeSends(answer);
+    assert.deepEqual(validate(CLAUDE_SCHEMA, fromClaude), []);
+    assert.deepEqual(restoreNulls(fromClaude), answer);
+  }
+  const sent = asClaudeSends(nulled);
+  assert.equal(sent.project.width_mm, UNKNOWN_NUMBER);
+  assert.equal(sent.project.name, UNKNOWN_STRING);
+  assert.equal(sent.project.construction.top_type, UNKNOWN_CHOICE);
 });
 
 test("simulated AI answer is valid against the schema", () => {
