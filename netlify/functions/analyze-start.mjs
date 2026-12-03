@@ -426,7 +426,12 @@ export default async (request) => {
         new URL("/.netlify/functions/analyze-run-background", request.url),
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          // The site is private (Netlify visitor access): without the
+          // visitor's login cookie / password header this call gets 401.
+          headers: {
+            "content-type": "application/json",
+            ...forwardedAuth(request)
+          },
           body: JSON.stringify({ jobId })
         }
       );
@@ -469,3 +474,14 @@ export default async (request) => {
     );
   }
 };
+
+// Headers that let a server-side call pass Netlify site protection
+// the same way the visitor's own request did.
+export function forwardedAuth(request) {
+  const headers = {};
+  for (const name of ["cookie", "authorization"]) {
+    const value = request.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  return headers;
+}
