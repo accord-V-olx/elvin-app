@@ -1,6 +1,6 @@
 // Run: node --test tests/
 // AI response schema -> Wardrobe Engine. No real AI call: the AI answer is
-// simulated and first validated against the same strict schema OpenAI uses.
+// simulated and first validated against the same strict schema Claude gets.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RESPONSE_SCHEMA } from "../ai/analysis-schema.js";
@@ -53,7 +53,7 @@ function aiAnswer(interior) {
 const level = { width_mm: 630, openings: [530, 530, 530, 530].map(h => ({ height_mm: h, subsections: [] })) };
 const petrash = { size_reference: "clear", shelf_front_setback_mm: 50, sections: [level, level, level, level] };
 
-test("schema satisfies OpenAI strict mode (additionalProperties:false, all required)", () => {
+test("schema is strict (additionalProperties:false, all required)", () => {
   const problems = [];
   (function walk(s, path) {
     if (!s || typeof s !== "object") return;
