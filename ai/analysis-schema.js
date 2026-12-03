@@ -1,7 +1,7 @@
 // ============================================================
 // ELVIN AI ANALYSIS SCHEMA
 // ============================================================
-// JSON schema for the OpenAI structured output (strict mode):
+// Strict JSON schema for the Claude structured output:
 // every object has additionalProperties:false and lists all of
 // its properties in "required"; unknown values are null.
 // construction.* values are fixed so the Wardrobe Engine can use
