@@ -10,7 +10,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { getStore } from "@netlify/blobs";
-import { RESPONSE_SCHEMA } from "../../ai/analysis-schema.js";
+import { CLAUDE_SCHEMA, restoreNulls } from "../../ai/analysis-schema.js";
 
 import { JOBS_STORE } from "../../ai/jobs.js";
 const MODEL = "claude-opus-5-5";
@@ -46,7 +46,7 @@ export async function analyzeJob(job) {
       max_tokens: 64000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      output_config: { effort: "high", format: { type: "json_schema", schema: RESPONSE_SCHEMA } },
+      output_config: { effort: "high", format: { type: "json_schema", schema: CLAUDE_SCHEMA } },
       messages: [{ role: "user", content }]
     })
     .finalMessage();
@@ -55,7 +55,14 @@ export async function analyzeJob(job) {
   if (message.stop_reason === "max_tokens") throw new Error("Відповідь не вмістилась — спробуйте менше фото за раз.");
   const text = message.content.filter(b => b.type === "text").map(b => b.text).join("");
   if (!text) throw new Error("Claude не повернув результат.");
-  return text;
+  // Stand-in "unknown" values (-1, "", "unknown") -> null, as in RESPONSE_SCHEMA.
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  return JSON.stringify(restoreNulls(parsed));
 }
 
 export default async (request) => {
