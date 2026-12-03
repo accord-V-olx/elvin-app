@@ -10,9 +10,15 @@
 
 const nullableNumber = { type: ["number", "null"] };
 
-const TOP_TYPES = ["inset", "overlay", null];
-const BOTTOM_TYPES = ["inset", "full_width", null];
-const SIDE_PANELS = ["full_height", "on_bottom", null];
+// Claude structured outputs reject an enum on a ["string","null"] type,
+// so a nullable choice is written as anyOf: [string enum, null].
+const nullableEnum = values => ({
+  anyOf: [{ type: "string", enum: values }, { type: "null" }]
+});
+
+const TOP_TYPES = nullableEnum(["inset", "overlay"]);
+const BOTTOM_TYPES = nullableEnum(["inset", "full_width"]);
+const SIDE_PANELS = nullableEnum(["full_height", "on_bottom"]);
 
 const INTERIOR_SCHEMA = {
   type: ["object", "null"],
@@ -97,9 +103,9 @@ const MODULE_SCHEMA = {
     height_mm: nullableNumber,
     depth_mm: nullableNumber,
     furniture_type: { type: ["string", "null"] },
-    top_type: { type: ["string", "null"], enum: TOP_TYPES },
-    bottom_type: { type: ["string", "null"], enum: BOTTOM_TYPES },
-    side_panels: { type: ["string", "null"], enum: SIDE_PANELS },
+    top_type: TOP_TYPES,
+    bottom_type: BOTTOM_TYPES,
+    side_panels: SIDE_PANELS,
     interior: INTERIOR_SCHEMA,
     facades_layout: FACADES_LAYOUT_SCHEMA
   },
@@ -169,16 +175,16 @@ export const RESPONSE_SCHEMA = {
           additionalProperties: false,
           properties: {
             // Fixed values: the Wardrobe Engine understands only these.
-            top_type: { type: ["string", "null"], enum: TOP_TYPES },
-            bottom_type: { type: ["string", "null"], enum: BOTTOM_TYPES },
-            support_type: { type: ["string", "null"], enum: ["plinth", "legs", "none", null] },
+            top_type: TOP_TYPES,
+            bottom_type: BOTTOM_TYPES,
+            support_type: nullableEnum(["plinth", "legs", "none"]),
             plinth_height_mm: { type: ["number", "null"] },
             plinth_setback_mm: { type: ["number", "null"] },
-            plinth_type: { type: ["string", "null"], enum: ["dsp", "plastic", null] },
-            back_panel_type: { type: ["string", "null"], enum: ["overlay", "groove", "rebate", "dsp", "none", null] },
+            plinth_type: nullableEnum(["dsp", "plastic"]),
+            back_panel_type: nullableEnum(["overlay", "groove", "rebate", "dsp", "none"]),
             back_groove_offset_mm: { type: ["number", "null"] },
-            facade_type: { type: ["string", "null"], enum: ["overlay", "inset", "none", null] },
-            side_panels: { type: ["string", "null"], enum: SIDE_PANELS },
+            facade_type: nullableEnum(["overlay", "inset", "none"]),
+            side_panels: SIDE_PANELS,
             depth_includes_facade: { type: ["boolean", "null"] },
             fillers: {
               type: ["object", "null"],
