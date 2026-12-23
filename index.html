@@ -171,10 +171,15 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <div id="partList" class="partList"></div>
   </div>
   <div>
+    <h3>Файл BAZIS</h3>
+    <div class="actions">
+      <button id="downloadB3d" class="primary" type="button">Скачати файл .b3d</button>
+    </div>
+    <p id="b3dNote" class="muted"></p>
     <h3>Код BAZIS</h3>
     <pre id="bazisCode" class="codeBox">Код ще не сформовано.</pre>
     <div class="actions">
-      <button id="downloadBazis" class="primary" type="button">Скачати .txt</button>
+      <button id="downloadBazis" type="button">Скачати .txt</button>
     </div>
     <p id="bazisNote" class="muted"></p>
   </div>
@@ -367,6 +372,11 @@ function validateAnswers(){
  return true;
 }
 
+function saveFile(blob,name){
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
 function renderProduction(wardrobe){
  const ready=$("ready"),parts=Array.isArray(wardrobe?.parts)?wardrobe.parts:[],bazis=wardrobe?.bazis||{},script=bazis.script||"";
  ready.classList.remove("hidden");
@@ -380,13 +390,22 @@ function renderProduction(wardrobe){
    : "Деталі ще не розраховані.";
  const fittings=Array.isArray(wardrobe?.fittings)?wardrobe.fittings:[];
  if(fittings.length)$("partList").innerHTML+="<br><b>Додати в BAZIS вручну:</b>"+fittings.map(f=>`<div>${escapeHtml((f.module?"Модуль "+f.module+", ":"")+"секція "+f.section+": "+(f.kind==="rod"?"штанга "+f.width_mm+" мм"+(f.z_mm===null?", висота не вказана":", на висоті "+f.z_mm+" мм від підлоги"):"шухляди "+f.count+" шт., проріз "+f.width_mm+"×"+f.height_mm+"×"+f.depth_mm+" мм"))}</div>`).join("");
+ const fileName=String(wardrobe?.project?.projectName||"elvin-bazis").replace(/[\\/:*?"<>|]+/g,"_");
  $("downloadBazis").onclick=()=>{
-   if(!script)return;
-   const name=String(wardrobe?.project?.projectName||"elvin-bazis").replace(/[\\/:*?"<>|]+/g,"_");
-   const blob=new Blob([script],{type:"text/plain;charset=utf-8"});
-   const url=URL.createObjectURL(blob),a=document.createElement("a");
-   a.href=url;a.download=name+".txt";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   if(script)saveFile(new Blob([script],{type:"text/plain;charset=utf-8"}),fileName+".txt");
  };
+ // The model file is made in the browser from the same part list as 3D and the code.
+ const draft=wardrobe?.status!=="READY";
+ $("downloadB3d").disabled=!parts.length;
+ $("b3dNote").textContent="";
+ import("/engine/b3d-export.js").then(m=>{
+   const notes=m.b3dNotes(wardrobe);
+   $("b3dNote").textContent=(draft&&parts.length?"Чернетка: частини конструкції бракує, див. примітки нижче. ":"")+(notes.length?"У файлі немає, додайте в BAZIS: "+notes.join(", ")+".":"");
+   $("downloadB3d").onclick=async()=>{
+     try{saveFile(new Blob([await m.buildB3d(wardrobe)],{type:"application/octet-stream"}),fileName+(draft?" - ЧЕРНЕТКА":"")+".b3d")}
+     catch(error){$("b3dNote").textContent="Файл не створено: "+(error?.message||error)}
+   };
+ }).catch(()=>{$("downloadB3d").disabled=true;$("b3dNote").textContent="Не вдалося підготувати файл BAZIS. Оновіть сторінку."});
  show3D(parts,wardrobe);
 }
 
