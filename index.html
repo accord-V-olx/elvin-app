@@ -185,6 +185,15 @@ button:disabled{opacity:.5;cursor:not-allowed}
   </div>
 </div>
 </div>
+
+<div id="crm" class="card hidden">
+<div class="cardHead"><span class="step">4</span><h2>Передати в CRM</h2></div>
+<p class="muted">Замовлення стане в чергу технолога: фото, файл BAZIS (чернетка) і список, що доробити.</p>
+<label for="crmName"><b>Назва замовлення</b></label>
+<input id="crmName" class="answerInput" type="text" maxlength="200" placeholder="Як воно має називатися в CRM">
+<button id="sendCrm" class="primary" type="button">Передати в CRM</button>
+<p id="crmNote" class="muted" role="status"></p>
+</div>
 </main>
 
 <script>
@@ -192,12 +201,14 @@ const $=id=>document.getElementById(id);
 const MAX_FILES=8;
 let photos=[];
 let currentAnalysis=null;
+let currentJob=null; // ID of the shown analysis: the CRM order is built from it.
+let sending=false;
 let selectedAnswers={};
 let confirmedAnswers={}; // Confirmed decisions for this upload session.
 
 function showError(message){$("error").textContent=message;$("error").classList.remove("hidden")}
 function clearError(){$("error").textContent="";$("error").classList.add("hidden")}
-function resetResult(){currentAnalysis=null;selectedAnswers={};confirmedAnswers={};$("result").classList.add("hidden");$("questionsBlock").classList.add("hidden");$("ready").classList.add("hidden");if($("bazisCode"))$("bazisCode").textContent="Код ще не сформовано."}
+function resetResult(){currentAnalysis=null;selectedAnswers={};confirmedAnswers={};$("result").classList.add("hidden");$("questionsBlock").classList.add("hidden");$("ready").classList.add("hidden");showCrm(null);if($("bazisCode"))$("bazisCode").textContent="Код ще не сформовано."}
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]))}
 
 function addFiles(files){
@@ -259,6 +270,27 @@ function setBusy(busy,label){
  if(label)$("analyse").innerHTML=`<span class="loader"></span>${escapeHtml(label)}`;
  else if(!busy)$("analyse").textContent="Аналізувати замовлення";
 }
+// The analysis that may be handed to the CRM; null hides the block.
+function showCrm(jobId){
+ currentJob=jobId;$("crm").classList.toggle("hidden",!jobId);$("crmNote").textContent="";$("sendCrm").disabled=sending;
+ if(!jobId)$("crmName").value="";
+ else if(!$("crmName").value.trim())$("crmName").value=currentAnalysis?.project?.name||"";
+}
+$("sendCrm").addEventListener("click",async()=>{
+ const jobId=currentJob,name=$("crmName").value.trim(),note=text=>{if(currentJob===jobId)$("crmNote").textContent=text};
+ if(!jobId||sending)return;
+ if(!name){note("Впишіть назву замовлення.");$("crmName").focus();return}
+ sending=true;$("sendCrm").disabled=true;note("Передаю замовлення…");
+ let sent=false;
+ try{
+  const response=await fetch("/.netlify/functions/send-to-crm",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId,name,comment:$("note").value.trim(),images:await prepareImages()})});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data?.id)throw new Error(data?.error||"Не вдалося передати замовлення ("+response.status+").");
+  sent=true;
+  note(data.exists?"Це замовлення вже передано раніше, друге не створено.":"Передано. Замовлення «"+name+"» у черзі технолога"+(data.model?".":", але без файлу BAZIS: даних на фото замало."));
+ }catch(error){note(error?.message||String(error))}
+ finally{sending=false;$("sendCrm").disabled=sent&&currentJob===jobId}
+});
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 async function startAnalysis(extra={}){
@@ -473,6 +505,7 @@ $("demoPenal").addEventListener("click",async()=>{
   clearError();
   const {buildTestPenal}=await import("./engine/wardrobe-engine.js");
   const demo=buildTestPenal();
+  showCrm(null);
   renderProduction(demo);
   $("bazisNote").textContent="ДЕМО, НЕ ДЛЯ ВИРОБНИЦТВА. "+demo.assumptions.join("; ")+". "+demo.bazis.note;
   $("result").classList.add("hidden");$("questionsBlock").classList.add("hidden");
@@ -513,7 +546,7 @@ $("analyse").addEventListener("click",async()=>{
  try{
   const jobId=await startAnalysis();
   $("analyse").innerHTML='<span class="loader"></span>Elvin аналізує всі фото…';
-  showAnalysis(await waitForAnalysis(jobId));
+  showAnalysis(await waitForAnalysis(jobId));showCrm(jobId);
  }catch(error){showError(error?.message||String(error))}
  finally{setBusy(false)}
 });
@@ -537,7 +570,7 @@ $("continueAnalysis").addEventListener("click",async()=>{
    const value=selectedAnswers[qKey(q,i)];
    if(validAnswer(value))confirmedAnswers[questionTopic(q)]=value;
   }
-  showAnalysis(result);
+  showAnalysis(result);showCrm(jobId);
  }catch(error){showError(error?.message||String(error))}
  finally{$("continueAnalysis").textContent=original;setBusy(false)}
 });
