@@ -2,6 +2,10 @@
 
 AI-конструктор для меблевих технологів: фото ТЗ → деталі → 3D → код BAZIS.
 
+Адреса: **https://ai.elvin.in.ua** (custom domain у Netlify; CNAME `ai` → проєкт `….netlify.app`).
+Головний сайт — https://elvin.in.ua, CRM — https://crm.elvin.in.ua (обидва на сервері CRM, репозиторій accord-gf).
+
+
 Структура:
 - `index.html`, `ui/` — сайт і 3D;
 - `engine/`, `rules/`, `ai/` — розрахунок, правила фабрики, схема відповіді AI;
