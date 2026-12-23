@@ -4,7 +4,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildWardrobe } from "../engine/wardrobe-engine.js";
 import { buildOrder } from "../engine/order-builder.js";
-import { RESPONSE_SCHEMA, CLAUDE_SCHEMA } from "../ai/analysis-schema.js";
 
 const opening = (height_mm, extra = {}) => ({ height_mm, content: "empty", rod_from_top_mm: null, drawers_count: null, subsections: [], ...extra });
 // 1000 x 2000 x 600, plinth 100: clear 964 x 1864.
@@ -98,11 +97,4 @@ test("rods in a multi-module order carry the module number and X offset", () => 
     top_type: null, bottom_type: null, side_panels: null, interior, facades_layout: null });
   const r = buildOrder(analysis({ width_mm: 2000, modules: [mod("а"), mod("б")] }, { interior: null, facade_type: "none" }));
   assert.deepEqual(r.fittings.map(f => [f.id, f.module, f.x_mm]), [["m1_rod", 1, 18], ["m2_rod", 2, 1018]]);
-});
-
-test("schema: the new fields add no union types for Claude", () => {
-  const opening = CLAUDE_SCHEMA.properties.project.properties.construction.properties.interior.properties.sections.items.properties.openings.items;
-  assert.equal(opening.properties.drawers_count.type, "number");
-  assert.equal(CLAUDE_SCHEMA.properties.project.properties.facade_material.type, "string");
-  assert.ok(RESPONSE_SCHEMA.properties.project.required.includes("back_material"));
 });

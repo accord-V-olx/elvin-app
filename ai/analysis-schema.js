@@ -1,7 +1,9 @@
 // ============================================================
 // ELVIN AI ANALYSIS SCHEMA
 // ============================================================
-// Strict JSON schema for the Claude structured output:
+// Strict JSON schema of the analysis. Claude gets it as text in the
+// prompt and ai/read-answer.js checks the answer (it is not sent as a
+// structured output: Claude refuses big schemas with 400):
 // every object has additionalProperties:false and lists all of
 // its properties in "required"; unknown values are null.
 // construction.* values are fixed so the Wardrobe Engine can use
@@ -10,8 +12,7 @@
 
 const nullableNumber = { type: ["number", "null"] };
 
-// Claude structured outputs reject an enum on a ["string","null"] type,
-// so a nullable choice is written as anyOf: [string enum, null].
+// A nullable choice: anyOf [string enum, null].
 const nullableEnum = values => ({
   anyOf: [{ type: "string", enum: values }, { type: "null" }]
 });
@@ -320,58 +321,3 @@ export const RESPONSE_SCHEMA = {
     "questions"
   ]
 };
-
-// ============================================================
-// Schema sent to Claude
-// ============================================================
-// Claude structured outputs allow at most 16 parameters with union
-// types (type arrays or anyOf). RESPONSE_SCHEMA has far more nullable
-// fields, so the schema sent to Claude replaces a nullable number,
-// string or choice with a single type and a stand-in value for
-// "unknown"; restoreNulls() turns the stand-ins back into null, so the
-// rest of the code still sees RESPONSE_SCHEMA. Nullable objects and
-// booleans stay nullable (only a handful of them).
-export const UNKNOWN_NUMBER = -1;
-export const UNKNOWN_STRING = "";
-export const UNKNOWN_CHOICE = "unknown";
-
-function nullableScalar(s) {
-  if (s.anyOf) {
-    const nonNull = s.anyOf.filter(x => x.type !== "null");
-    if (nonNull.length === 1 && nonNull[0].type === "string" && nonNull[0].enum) return { kind: "choice", values: nonNull[0].enum };
-    return null;
-  }
-  if (Array.isArray(s.type) && s.type.length === 2 && s.type.includes("null")) {
-    const t = s.type.find(x => x !== "null");
-    if (t === "number") return { kind: "number" };
-    if (t === "string") return { kind: "string" };
-  }
-  return null;
-}
-
-export function toClaudeSchema(s) {
-  if (!s || typeof s !== "object") return s;
-  const scalar = nullableScalar(s);
-  if (scalar?.kind === "number") return { type: "number", description: `${UNKNOWN_NUMBER} якщо невідомо` };
-  if (scalar?.kind === "string") return { type: "string", description: `"${UNKNOWN_STRING}" якщо невідомо` };
-  if (scalar?.kind === "choice") return { type: "string", enum: [...scalar.values, UNKNOWN_CHOICE] };
-  const out = { ...s };
-  if (s.properties) out.properties = Object.fromEntries(Object.entries(s.properties).map(([k, v]) => [k, toClaudeSchema(v)]));
-  if (s.items) out.items = toClaudeSchema(s.items);
-  return out;
-}
-
-export function restoreNulls(value, s = RESPONSE_SCHEMA) {
-  if (!s || typeof s !== "object" || value === null || value === undefined) return value;
-  const scalar = nullableScalar(s);
-  if (scalar?.kind === "number") return value === UNKNOWN_NUMBER ? null : value;
-  if (scalar?.kind === "string") return value === UNKNOWN_STRING ? null : value;
-  if (scalar?.kind === "choice") return value === UNKNOWN_CHOICE ? null : value;
-  if (Array.isArray(value)) return s.items ? value.map(v => restoreNulls(v, s.items)) : value;
-  if (typeof value === "object" && s.properties) {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, s.properties[k] ? restoreNulls(v, s.properties[k]) : v]));
-  }
-  return value;
-}
-
-export const CLAUDE_SCHEMA = toClaudeSchema(RESPONSE_SCHEMA);
