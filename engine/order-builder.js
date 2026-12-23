@@ -39,17 +39,23 @@ function moduleAnalysis(analysis, m, i) {
   construction.interior = m.interior ?? null;
   // Fillers belong to the whole order (outer walls), not to each module.
   construction.fillers = null;
+  const materials = {};
+  if (m.material) materials.material = m.material;
+  if (m.facade_material) materials.facade_material = m.facade_material;
+  // The project facade thickness belongs to the project facade material.
+  if (m.facade_material && m.facade_material !== p.facade_material) materials.facade_thickness_mm = null;
   if (m.facades_layout) construction.facades_layout = m.facades_layout;
   // Top-level size/construction fields would override the module values in
   // the Engine's normaliser, so they are cleared for each module.
   const cleared = Object.fromEntries(["width", "overallWidth", "overall_width", "height", "overallHeight",
     "overall_height", "depth", "overallDepth", "overall_depth", "construction", "sections",
-    "sections_description", "furnitureType", "furniture_type"].map(k => [k, undefined]));
+    "sections_description", "furnitureType", "furniture_type", ...(m.material ? ["material"] : [])].map(k => [k, undefined]));
   return {
     ...analysis,
     ...cleared,
     project: {
       ...p,
+      ...materials,
       name: p.name,
       furniture_type: m.furniture_type ?? p.furniture_type,
       width_mm: m.width_mm,
@@ -98,6 +104,7 @@ export function buildOrder(analysis = {}) {
   const maxDepth = Math.max(...depths);
   const parts = [];
   const sections = [];
+  const fittings = [];
   let x = 0;
   results.forEach((r, i) => {
     const width = r.project?.width || 0;
@@ -109,6 +116,7 @@ export function buildOrder(analysis = {}) {
     for (const s of r.sections || []) {
       sections.push({ ...s, id: "M" + (i + 1) + "." + s.id, module: i + 1, x_mm: s.x_mm + x, y_mm: s.y_mm + dy });
     }
+    for (const f of r.fittings || []) fittings.push({ ...f, id: prefixId(i, f.id), module: i + 1, x_mm: f.x_mm + x });
     x += width;
   });
 
@@ -144,7 +152,7 @@ export function buildOrder(analysis = {}) {
   const status = worst === "READY" && missing.length ? "GEOMETRY_INCOMPLETE" : worst;
   const project = { ...(results[0].project || {}), width: totalWidth, depth: maxDepth, height: maxHeight };
   const bazis = parts.length
-    ? buildBazisPlan(project, parts, machining, status === "READY" ? null : { missing })
+    ? buildBazisPlan(project, parts, machining, status === "READY" ? null : { missing }, fittings)
     : { status: "WAITING_FOR_PART_GEOMETRY", script: null, productionReady: false };
 
   return {
@@ -162,6 +170,7 @@ export function buildOrder(analysis = {}) {
       parts: (r.parts || []).length })),
     parts,
     sections,
+    fittings,
     geometryCheck,
     machining,
     bazis

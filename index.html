@@ -171,14 +171,28 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <div id="partList" class="partList"></div>
   </div>
   <div>
+    <h3>Файл BAZIS</h3>
+    <div class="actions">
+      <button id="downloadB3d" class="primary" type="button">Скачати файл .b3d</button>
+    </div>
+    <p id="b3dNote" class="muted"></p>
     <h3>Код BAZIS</h3>
     <pre id="bazisCode" class="codeBox">Код ще не сформовано.</pre>
     <div class="actions">
-      <button id="downloadBazis" class="primary" type="button">Скачати .txt</button>
+      <button id="downloadBazis" type="button">Скачати .txt</button>
     </div>
     <p id="bazisNote" class="muted"></p>
   </div>
 </div>
+</div>
+
+<div id="crm" class="card hidden">
+<div class="cardHead"><span class="step">4</span><h2>Передати в CRM</h2></div>
+<p class="muted">Замовлення стане в чергу технолога: фото, файл BAZIS (чернетка) і список, що доробити.</p>
+<label for="crmName"><b>Назва замовлення</b></label>
+<input id="crmName" class="answerInput" type="text" maxlength="200" placeholder="Як воно має називатися в CRM">
+<button id="sendCrm" class="primary" type="button">Передати в CRM</button>
+<p id="crmNote" class="muted" role="status"></p>
 </div>
 </main>
 
@@ -187,12 +201,14 @@ const $=id=>document.getElementById(id);
 const MAX_FILES=8;
 let photos=[];
 let currentAnalysis=null;
+let currentJob=null; // ID of the shown analysis: the CRM order is built from it.
+let sending=false;
 let selectedAnswers={};
 let confirmedAnswers={}; // Confirmed decisions for this upload session.
 
 function showError(message){$("error").textContent=message;$("error").classList.remove("hidden")}
 function clearError(){$("error").textContent="";$("error").classList.add("hidden")}
-function resetResult(){currentAnalysis=null;selectedAnswers={};confirmedAnswers={};$("result").classList.add("hidden");$("questionsBlock").classList.add("hidden");$("ready").classList.add("hidden");if($("bazisCode"))$("bazisCode").textContent="Код ще не сформовано."}
+function resetResult(){currentAnalysis=null;selectedAnswers={};confirmedAnswers={};$("result").classList.add("hidden");$("questionsBlock").classList.add("hidden");$("ready").classList.add("hidden");showCrm(null);if($("bazisCode"))$("bazisCode").textContent="Код ще не сформовано."}
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]))}
 
 function addFiles(files){
@@ -254,6 +270,27 @@ function setBusy(busy,label){
  if(label)$("analyse").innerHTML=`<span class="loader"></span>${escapeHtml(label)}`;
  else if(!busy)$("analyse").textContent="Аналізувати замовлення";
 }
+// The analysis that may be handed to the CRM; null hides the block.
+function showCrm(jobId){
+ currentJob=jobId;$("crm").classList.toggle("hidden",!jobId);$("crmNote").textContent="";$("sendCrm").disabled=sending;
+ if(!jobId)$("crmName").value="";
+ else if(!$("crmName").value.trim())$("crmName").value=currentAnalysis?.project?.name||"";
+}
+$("sendCrm").addEventListener("click",async()=>{
+ const jobId=currentJob,name=$("crmName").value.trim(),note=text=>{if(currentJob===jobId)$("crmNote").textContent=text};
+ if(!jobId||sending)return;
+ if(!name){note("Впишіть назву замовлення.");$("crmName").focus();return}
+ sending=true;$("sendCrm").disabled=true;note("Передаю замовлення…");
+ let sent=false;
+ try{
+  const response=await fetch("/.netlify/functions/send-to-crm",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jobId,name,comment:$("note").value.trim(),images:await prepareImages()})});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data?.id)throw new Error(data?.error||"Не вдалося передати замовлення ("+response.status+").");
+  sent=true;
+  note(data.exists?"Це замовлення вже передано раніше, друге не створено.":"Передано. Замовлення «"+name+"» у черзі технолога"+(data.model?".":", але без файлу BAZIS: даних на фото замало."));
+ }catch(error){note(error?.message||String(error))}
+ finally{sending=false;$("sendCrm").disabled=sent&&currentJob===jobId}
+});
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 async function startAnalysis(extra={}){
@@ -367,6 +404,11 @@ function validateAnswers(){
  return true;
 }
 
+function saveFile(blob,name){
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
 function renderProduction(wardrobe){
  const ready=$("ready"),parts=Array.isArray(wardrobe?.parts)?wardrobe.parts:[],bazis=wardrobe?.bazis||{},script=bazis.script||"";
  ready.classList.remove("hidden");
@@ -376,15 +418,26 @@ function renderProduction(wardrobe){
  $("bazisNote").textContent=(bazis.note||"")+(gaps.length?" Не вистачає: "+gaps.join(" · "):"")+(warns.length?" Увага: "+warns.join(" · "):"");
  $("downloadBazis").disabled=!script;
  $("partList").innerHTML=parts.length
-   ? "<b>Деталі:</b> <span class=\"muted\">(натисніть, щоб показати в 3D)</span>"+parts.map(p=>`<div class="partRow${problemIds(wardrobe).has(p.id)?" problem":""}" data-part="${escapeHtml(p.id)}">${escapeHtml((p.name||p.id)+" · "+p.size_x_mm+"×"+p.size_y_mm+"×"+p.size_z_mm+" мм"+(p.note?" — "+p.note:"")+(problemIds(wardrobe).has(p.id)?" — є помилка, див. питання":""))}</div>`).join("")
+   ? "<b>Деталі:</b> <span class=\"muted\">(натисніть, щоб показати в 3D)</span>"+parts.map(p=>`<div class="partRow${problemIds(wardrobe).has(p.id)?" problem":""}" data-part="${escapeHtml(p.id)}">${escapeHtml((p.name||p.id)+" · "+p.size_x_mm+"×"+p.size_y_mm+"×"+p.size_z_mm+" мм"+(p.material?" · "+p.material:"")+(p.note?" — "+p.note:"")+(problemIds(wardrobe).has(p.id)?" — є помилка, див. питання":""))}</div>`).join("")
    : "Деталі ще не розраховані.";
+ const fittings=Array.isArray(wardrobe?.fittings)?wardrobe.fittings:[];
+ if(fittings.length)$("partList").innerHTML+="<br><b>Додати в BAZIS вручну:</b>"+fittings.map(f=>`<div>${escapeHtml((f.module?"Модуль "+f.module+", ":"")+"секція "+f.section+": "+(f.kind==="rod"?"штанга "+f.width_mm+" мм"+(f.z_mm===null?", висота не вказана":", на висоті "+f.z_mm+" мм від підлоги"):"шухляди "+f.count+" шт., проріз "+f.width_mm+"×"+f.height_mm+"×"+f.depth_mm+" мм"))}</div>`).join("");
+ const fileName=String(wardrobe?.project?.projectName||"elvin-bazis").replace(/[\\/:*?"<>|]+/g,"_");
  $("downloadBazis").onclick=()=>{
-   if(!script)return;
-   const name=String(wardrobe?.project?.projectName||"elvin-bazis").replace(/[\\/:*?"<>|]+/g,"_");
-   const blob=new Blob([script],{type:"text/plain;charset=utf-8"});
-   const url=URL.createObjectURL(blob),a=document.createElement("a");
-   a.href=url;a.download=name+".txt";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   if(script)saveFile(new Blob([script],{type:"text/plain;charset=utf-8"}),fileName+".txt");
  };
+ // The model file is made in the browser from the same part list as 3D and the code.
+ const draft=wardrobe?.status!=="READY";
+ $("downloadB3d").disabled=!parts.length;
+ $("b3dNote").textContent="";
+ import("/engine/b3d-export.js").then(m=>{
+   const notes=m.b3dNotes(wardrobe);
+   $("b3dNote").textContent=(draft&&parts.length?"Чернетка: частини конструкції бракує, див. примітки нижче. ":"")+(notes.length?"У файлі немає, додайте в BAZIS: "+notes.join(", ")+".":"");
+   $("downloadB3d").onclick=async()=>{
+     try{saveFile(new Blob([await m.buildB3d(wardrobe)],{type:"application/octet-stream"}),fileName+(draft?" - ЧЕРНЕТКА":"")+".b3d")}
+     catch(error){$("b3dNote").textContent="Файл не створено: "+(error?.message||error)}
+   };
+ }).catch(()=>{$("downloadB3d").disabled=true;$("b3dNote").textContent="Не вдалося підготувати файл BAZIS. Оновіть сторінку."});
  show3D(parts,wardrobe);
 }
 
@@ -452,6 +505,7 @@ $("demoPenal").addEventListener("click",async()=>{
   clearError();
   const {buildTestPenal}=await import("./engine/wardrobe-engine.js");
   const demo=buildTestPenal();
+  showCrm(null);
   renderProduction(demo);
   $("bazisNote").textContent="ДЕМО, НЕ ДЛЯ ВИРОБНИЦТВА. "+demo.assumptions.join("; ")+". "+demo.bazis.note;
   $("result").classList.add("hidden");$("questionsBlock").classList.add("hidden");
@@ -464,7 +518,7 @@ function showAnalysis(data){
  const p=data.project||{},c=p.construction||{};
  const L={inset:"вкладний",overlay:"накладний",full_width:"на всю ширину, боковини на дні",plinth:"цоколь",legs:"ніжки",none:"немає",groove:"у паз",rebate:"у вибірку",dsp:"ДСП",full_height:"від підлоги до верху",on_bottom:"стоять на дні"},lb=v=>L[v]||v;
  const sec=Array.isArray(c.interior?.sections)?c.interior.sections:[],shelves=sec.reduce((n,s)=>n+Math.max(0,(s.openings||[]).length-1),0);
- const rows=[["Назва замовлення",p.name],["Тип виробу",p.furniture_type],["Ширина",p.width_mm?p.width_mm+" мм":"—"],["Висота",p.height_mm?p.height_mm+" мм":"—"],["Глибина",p.depth_mm?p.depth_mm+" мм":"—"],["Секції",p.sections_description],["Матеріал",p.material],["Товщина матеріалу",p.material_thickness_mm?p.material_thickness_mm+" мм":"—"],["Боковини",lb(c.side_panels)],["Верх",lb(c.top_type)],["Дно",lb(c.bottom_type)],["Опора",lb(c.support_type)],["Наповнення",sec.length?sec.length+" секц., полиць: "+shelves:""],["Модулі",Array.isArray(p.modules)&&p.modules.length?p.modules.map(m=>(m.name||"")+" "+(m.width_mm||"?")+" мм").join(" | "):""],["Цоколь",c.plinth_height_mm?c.plinth_height_mm+" мм":"—"],["Відступ цоколя",c.plinth_setback_mm!==null&&c.plinth_setback_mm!==undefined?c.plinth_setback_mm+" мм":"—"],["Задня стінка",p.back_panel],["Монтаж задньої стінки",lb(c.back_panel_type)],["Фасади",lb(c.facade_type)]];
+ const rows=[["Назва замовлення",p.name],["Тип виробу",p.furniture_type],["Ширина",p.width_mm?p.width_mm+" мм":"—"],["Висота",p.height_mm?p.height_mm+" мм":"—"],["Глибина",p.depth_mm?p.depth_mm+" мм":"—"],["Секції",p.sections_description],["Матеріал",p.material],["Матеріал фасадів",p.facade_material?p.facade_material+(p.facade_thickness_mm?" · "+p.facade_thickness_mm+" мм":""):"як корпус"],["Матеріал задньої стінки",p.back_material],["Товщина матеріалу",p.material_thickness_mm?p.material_thickness_mm+" мм":"—"],["Боковини",lb(c.side_panels)],["Верх",lb(c.top_type)],["Дно",lb(c.bottom_type)],["Опора",lb(c.support_type)],["Наповнення",sec.length?sec.length+" секц., полиць: "+shelves:""],["Модулі",Array.isArray(p.modules)&&p.modules.length?p.modules.map(m=>(m.name||"")+" "+(m.width_mm||"?")+" мм").join(" | "):""],["Цоколь",c.plinth_height_mm?c.plinth_height_mm+" мм":"—"],["Відступ цоколя",c.plinth_setback_mm!==null&&c.plinth_setback_mm!==undefined?c.plinth_setback_mm+" мм":"—"],["Задня стінка",p.back_panel],["Монтаж задньої стінки",lb(c.back_panel_type)],["Фасади",lb(c.facade_type)]];
  $("project").innerHTML=rows.map(([k,v])=>`<div class="kv"><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(v||"—")}</div></div>`).join("");
  const warnings=data.warnings||[];$("warningsBlock").classList.toggle("hidden",!warnings.length);$("warnings").innerHTML=warnings.map(w=>`<div class="question">${escapeHtml(w)}</div>`).join("");
  // AI analysis questions are independent from the later production geometry.
@@ -492,7 +546,7 @@ $("analyse").addEventListener("click",async()=>{
  try{
   const jobId=await startAnalysis();
   $("analyse").innerHTML='<span class="loader"></span>Elvin аналізує всі фото…';
-  showAnalysis(await waitForAnalysis(jobId));
+  showAnalysis(await waitForAnalysis(jobId));showCrm(jobId);
  }catch(error){showError(error?.message||String(error))}
  finally{setBusy(false)}
 });
@@ -516,7 +570,7 @@ $("continueAnalysis").addEventListener("click",async()=>{
    const value=selectedAnswers[qKey(q,i)];
    if(validAnswer(value))confirmedAnswers[questionTopic(q)]=value;
   }
-  showAnalysis(result);
+  showAnalysis(result);showCrm(jobId);
  }catch(error){showError(error?.message||String(error))}
  finally{$("continueAnalysis").textContent=original;setBusy(false)}
 });

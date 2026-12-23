@@ -1,9 +1,9 @@
 // Run: node --test tests/
 // AI response schema -> Wardrobe Engine. No real AI call: the AI answer is
-// simulated and first validated against the same strict schema Claude gets.
+// simulated and first validated against the schema Claude gets in the prompt.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RESPONSE_SCHEMA, CLAUDE_SCHEMA, restoreNulls, UNKNOWN_NUMBER, UNKNOWN_STRING, UNKNOWN_CHOICE } from "../ai/analysis-schema.js";
+import { RESPONSE_SCHEMA } from "../ai/analysis-schema.js";
 import { buildWardrobe } from "../engine/wardrobe-engine.js";
 import { interiorFromAI } from "../engine/interior-from-ai.js";
 import { buildOrder } from "../engine/order-builder.js";
@@ -40,6 +40,7 @@ function aiAnswer(interior) {
       width_mm: 2600, height_mm: 2300, depth_mm: 600,
       sections_description: "4 секції по 630 мм у світлі, по 3 полиці",
       material: "ДСП 16", back_panel: "ХДФ 3 мм", material_thickness_mm: 16,
+      facade_material: null, facade_thickness_mm: null, back_material: null,
       construction: {
         top_type: "inset", bottom_type: "inset", support_type: "plinth",
         plinth_height_mm: 100, plinth_setback_mm: 20, plinth_type: "dsp", back_panel_type: "overlay",
@@ -54,7 +55,8 @@ function aiAnswer(interior) {
   };
 }
 
-const level = { width_mm: 630, openings: [530, 530, 530, 530].map(h => ({ height_mm: h, subsections: [] })) };
+const empty = { content: "empty", rod_from_top_mm: null, drawers_count: null };
+const level = { width_mm: 630, openings: [530, 530, 530, 530].map(h => ({ height_mm: h, ...empty, subsections: [] })) };
 const petrash = { size_reference: "clear", shelf_front_setback_mm: 50, sections: [level, level, level, level] };
 
 test("schema is strict (additionalProperties:false, all required)", () => {
@@ -71,64 +73,6 @@ test("schema is strict (additionalProperties:false, all required)", () => {
     (s.anyOf || []).forEach((sub, i) => walk(sub, path + "|" + i));
   })(RESPONSE_SCHEMA, "$");
   assert.deepEqual(problems, []);
-});
-
-test("schema has no enum on a multi-type node (Claude rejects it with 400)", () => {
-  const problems = [];
-  (function walk(s, path) {
-    if (!s || typeof s !== "object") return;
-    if (s.enum && Array.isArray(s.type)) problems.push(path);
-    if (s.enum && s.enum.includes(null)) problems.push(path + ": null in enum");
-    for (const [k, v] of Object.entries(s.properties || {})) walk(v, path + "." + k);
-    if (s.items) walk(s.items, path + "[]");
-    (s.anyOf || []).forEach((sub, i) => walk(sub, path + "|" + i));
-  })(RESPONSE_SCHEMA, "$");
-  assert.deepEqual(problems, []);
-});
-
-function countUnions(schema) {
-  let n = 0;
-  (function walk(s) {
-    if (!s || typeof s !== "object") return;
-    if (Array.isArray(s.type) || s.anyOf) n++;
-    for (const v of Object.values(s.properties || {})) walk(v);
-    if (s.items) walk(s.items);
-    (s.anyOf || []).forEach(walk);
-  })(schema);
-  return n;
-}
-
-test("schema sent to Claude has at most 16 union-typed parameters (API limit)", () => {
-  assert.ok(countUnions(CLAUDE_SCHEMA) <= 16, "unions: " + countUnions(CLAUDE_SCHEMA));
-});
-
-// What Claude sends for an answer under CLAUDE_SCHEMA: null -> stand-in value
-// wherever the field became a single type there.
-function asClaudeSends(value, s = RESPONSE_SCHEMA, c = CLAUDE_SCHEMA) {
-  if (value === null) {
-    if (c.type === "number") return UNKNOWN_NUMBER;
-    if (c.type === "string" && c.enum) return UNKNOWN_CHOICE;
-    if (c.type === "string") return UNKNOWN_STRING;
-    return null;
-  }
-  if (Array.isArray(value)) return value.map(v => asClaudeSends(v, s.items, c.items));
-  if (typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, asClaudeSends(v, s.properties[k], c.properties[k])]));
-  return value;
-}
-
-test("Claude stand-in values are turned back into null", () => {
-  const nulled = aiAnswer(null);
-  Object.assign(nulled.project, { name: null, width_mm: null });
-  Object.assign(nulled.project.construction, { top_type: null, plinth_height_mm: null, facade_type: null });
-  for (const answer of [nulled, aiAnswer(petrash)]) {
-    const fromClaude = asClaudeSends(answer);
-    assert.deepEqual(validate(CLAUDE_SCHEMA, fromClaude), []);
-    assert.deepEqual(restoreNulls(fromClaude), answer);
-  }
-  const sent = asClaudeSends(nulled);
-  assert.equal(sent.project.width_mm, UNKNOWN_NUMBER);
-  assert.equal(sent.project.name, UNKNOWN_STRING);
-  assert.equal(sent.project.construction.top_type, UNKNOWN_CHOICE);
 });
 
 test("simulated AI answer is valid against the schema", () => {
@@ -199,9 +143,9 @@ test("every construction enum value is understood by the Engine", () => {
 
 test("AI answer with modules: valid schema, built as side-by-side carcasses", () => {
   const shelves = (n, h) => ({ size_reference: "clear", shelf_front_setback_mm: null,
-    sections: [{ width_mm: null, openings: Array.from({ length: n + 1 }, () => ({ height_mm: h, subsections: [] })) }] });
+    sections: [{ width_mm: null, openings: Array.from({ length: n + 1 }, () => ({ height_mm: h, ...empty, subsections: [] })) }] });
   const mod = (name, width_mm, top_type, interior, depth_mm = null) => ({ name, width_mm, height_mm: null, depth_mm,
-    furniture_type: null, top_type, bottom_type: null, side_panels: null, interior, facades_layout: null });
+    furniture_type: null, material: null, facade_material: null, top_type, bottom_type: null, side_panels: null, interior, facades_layout: null });
   const answer = aiAnswer(null);
   Object.assign(answer.project, { width_mm: 1910, height_mm: 2786, depth_mm: 576, back_panel: "немає", material_thickness_mm: 18 });
   Object.assign(answer.project.construction, { top_type: "overlay", bottom_type: "full_width", side_panels: "on_bottom",
@@ -224,7 +168,7 @@ test("AI answer with facades: valid schema, facades built with factory gaps", ()
   Object.assign(answer.project, { width_mm: 1040, height_mm: 2786, depth_mm: 576, material_thickness_mm: 18, back_panel: "немає" });
   Object.assign(answer.project.construction, { top_type: "overlay", bottom_type: "full_width", side_panels: "on_bottom",
     support_type: "legs", plinth_height_mm: 0, back_panel_type: "none", facade_type: "overlay",
-    interior: { size_reference: "clear", shelf_front_setback_mm: null, sections: [{ width_mm: 1004, openings: [{ height_mm: 1366, subsections: [] }, { height_mm: 1366, subsections: [] }] }] },
+    interior: { size_reference: "clear", shelf_front_setback_mm: null, sections: [{ width_mm: 1004, openings: [{ height_mm: 1366, ...empty, subsections: [] }, { height_mm: 1366, ...empty, subsections: [] }] }] },
     facades_layout: { columns: [0, 1].map(() => ({ width_mm: null, rows: [{ height_mm: 2255, kind: "door" }, { height_mm: 521, kind: "door" }] })) } });
   assert.deepEqual(validate(RESPONSE_SCHEMA, answer), []);
   const r = buildOrder(answer);
@@ -236,7 +180,7 @@ test("AI answer with facades: valid schema, facades built with factory gaps", ()
 // Real drawing 18.10.2026: three wardrobes 1250 | 600 (mirror) | 1250, depth "650 / 600 з фасадом",
 // interior not shown. Elvin must still draft the carcasses and ask only for the interior.
 test("modules without interior: carcass draft + one plain interior question per module", () => {
-  const mod = (name, width_mm, depth_mm, cols) => ({ name, width_mm, height_mm: null, depth_mm, furniture_type: null,
+  const mod = (name, width_mm, depth_mm, cols) => ({ name, width_mm, height_mm: null, depth_mm, furniture_type: null, material: null, facade_material: null,
     top_type: null, bottom_type: null, side_panels: null, interior: null,
     facades_layout: { columns: Array.from({ length: cols }, () => ({ width_mm: null, rows: [{ height_mm: null, kind: "door" }] })) } });
   const answer = aiAnswer(null);
@@ -282,7 +226,7 @@ test("fillers: side strips full height, top strip full width, KR08 all round, no
 });
 
 test("fillers in a multi-module order: side strips at the outer walls, top strip per module", () => {
-  const mod = (name, width_mm) => ({ name, width_mm, height_mm: null, depth_mm: null, furniture_type: null,
+  const mod = (name, width_mm) => ({ name, width_mm, height_mm: null, depth_mm: null, furniture_type: null, material: null, facade_material: null,
     top_type: null, bottom_type: null, side_panels: null, interior: null, facades_layout: null });
   const a = aiAnswer(null);
   Object.assign(a.project, { width_mm: 3100, height_mm: 2450, depth_mm: 600, material: "ДСП 18", material_thickness_mm: 18 });

@@ -38,6 +38,7 @@
   modules: [{ index, name, status, width, height, depth, parts }],   // лише якщо модулів кілька
   parts: [Part],                           // ЄДИНИЙ список деталей
   sections: [{ id, module, x_mm, y_mm, z_mm, size_x_mm, size_y_mm, size_z_mm }],  // порожні комірки
+  fittings: [{ id, kind: "rod" | "drawers", section, module, x_mm, width_mm, z_mm, count, height_mm, depth_mm }],  // штанги й шухляди: що і де, НЕ деталі
   geometryCheck: { ok, errors: [{ code, parts, message }] },
   bazis: { status: "DRAFT_CODE" | "PREVIEW_CODE_READY" | ..., script, productionReady: false }
 }
@@ -69,6 +70,12 @@
 **Для Three.js:** розміщуйте кожну деталь за центром: `x_mm + size_x_mm/2`, `y_mm + size_y_mm/2`, `z_mm + size_z_mm/2`. Пам'ятайте, що в Three.js вгору спрямована Y, тож висоту Elvin (Z) треба перенести на Y сцени.
 
 **BAZIS:** перетворення осей (у BAZIS x — ширина, y — висота, z — глибина, перед — z = D) лежить лише в `engine/bazis-axes.js`. Не дублюйте його деінде.
+
+**Файл .b3d:** `engine/b3d-export.js` пише модель BAZIS просто зі списку деталей (працює в браузері й у Node). Перший такий файл технолог відкрив у BAZIS 23.12.2026. Кріплення, паза, штанг і ящиків у файлі немає: `b3dNotes()` називає, що додати вручну.
+
+**Відповідь Claude:** схема (`RESPONSE_SCHEMA`) іде в запиті як текст, а відповідь перевіряє `ai/read-answer.js`. Не вмикайте `output_config.format` чи strict-інструменти: Claude компілює таку схему й відхиляє великі з помилкою 400 (так було тричі: enum із null, понад 16 union, «compiled grammar is too large»). Нове поле достатньо додати в `RESPONSE_SCHEMA` і в підказку.
+
+**Передача в CRM:** `netlify/functions/send-to-crm.mjs` будує .b3d зі збереженого аналізу (не з даних сторінки) і надсилає разом із фото та приміткою (`ai/crm-order.js`) на `POST /api/intake/order` у CRM (репозиторій accord-gf). Змінні Netlify: `CRM_KEY` (ключ із CRM, «Команда → Підготовлені замовлення») і необов'язкова `CRM_URL`. Один аналіз — одне замовлення: повторна передача другого не створює. У тексті для CRM слова «Elvin» немає.
 
 ## 4. Правила фабрики
 

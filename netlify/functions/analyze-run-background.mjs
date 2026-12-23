@@ -10,7 +10,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { getStore } from "@netlify/blobs";
-import { CLAUDE_SCHEMA, restoreNulls } from "../../ai/analysis-schema.js";
+import { readAnalysis, schemaPrompt } from "../../ai/read-answer.js";
 
 import { JOBS_STORE } from "../../ai/jobs.js";
 const MODEL = "claude-opus-5-5";
@@ -30,15 +30,8 @@ function errorText(error) {
   return "Немає зв'язку з Claude, спробуйте ще раз.";
 }
 
-export async function analyzeJob(job) {
-  const content = [{ type: "text", text: job.prompt }];
-  job.images.forEach((image, index) => {
-    content.push({ type: "text", text: `Аркуш ${index + 1}` + (image.fileName ? ` (${image.fileName})` : "") });
-    const block = imageBlock(image.dataUrl);
-    if (block) content.push(block);
-  });
-
-  const client = new Anthropic();
+// One request to Claude, text back.
+async function askClaude(client, content, effort) {
   // Streaming: reading several sheets with thinking can take minutes.
   const message = await client.beta.messages
     .stream({
@@ -46,7 +39,7 @@ export async function analyzeJob(job) {
       max_tokens: 64000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      output_config: { effort: "high", format: { type: "json_schema", schema: CLAUDE_SCHEMA } },
+      output_config: { effort },
       messages: [{ role: "user", content }]
     })
     .finalMessage();
@@ -55,14 +48,18 @@ export async function analyzeJob(job) {
   if (message.stop_reason === "max_tokens") throw new Error("Відповідь не вмістилась — спробуйте менше фото за раз.");
   const text = message.content.filter(b => b.type === "text").map(b => b.text).join("");
   if (!text) throw new Error("Claude не повернув результат.");
-  // Stand-in "unknown" values (-1, "", "unknown") -> null, as in RESPONSE_SCHEMA.
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return text;
-  }
-  return JSON.stringify(restoreNulls(parsed));
+  return text;
+}
+
+export async function analyzeJob(job, client = new Anthropic()) {
+  const content = [{ type: "text", text: job.prompt + "\n\n" + schemaPrompt() }];
+  job.images.forEach((image, index) => {
+    content.push({ type: "text", text: `Аркуш ${index + 1}` + (image.fileName ? ` (${image.fileName})` : "") });
+    const block = imageBlock(image.dataUrl);
+    if (block) content.push(block);
+  });
+  const text = await askClaude(client, content, "high");
+  return JSON.stringify(await readAnalysis(text, prompt => askClaude(client, [{ type: "text", text: prompt }], "low")));
 }
 
 export default async (request) => {
