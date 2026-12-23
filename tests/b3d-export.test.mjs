@@ -66,6 +66,9 @@ function check(wardrobe, buf) {
       const mid = placed(n, [...[0, 1].map(k => (sides(n)[b.get("Elem").v][0][k] + sides(n)[b.get("Elem").v][1][k]) / 2), n.get("Thick").v / 2]);
       const face = [["left", 0, 0], ["right", 0, 1], ["bottom", 1, 2], ["top", 1, 3], ["back", 2, 4], ["front", 2, 5]].find(([, k, w]) => Math.abs(mid[k] - want[w]) < 0.01);
       got[face[0]] = b.get("Sign").v;
+      // The same fields in the same order as BAZIS itself writes an edge.
+      assert.deepEqual(b.kids.map(k => k.key), ["Mat", "Thick", "Width", "Elem", "Sign", "Overhung", "Allowance", "Clip"]);
+      assert.equal(b.get("Width").v, 22);
     }
     assert.deepEqual(got, Object.fromEntries(Object.entries(p.edges || {}).filter(([, v]) => v)), p.id);
   }

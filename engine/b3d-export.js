@@ -27,6 +27,7 @@ const T = { group: 0, no: 1, yes: 2, byte: 3, int: 4, real: 5, text: 6, blob: 7,
 const HALF = Math.SQRT1_2;
 const TEXTURE = { horizontal: 1, vertical: 2 };
 // Edge materials exactly as in the factory reference script.
+const EDGE_WIDTH = 22; // roll width of KR08 and BUM02, as in the script
 const EDGES = { KR08: ["Кромка 0.8", 0.8], BUM02: ["Бумага 0.2", 0.2] };
 // A plain white 128 x 128 PNG: BAZIS files always carry a thumbnail.
 const THUMBNAIL = "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAABKklEQVR4nO3RMQ0AAAjAMPybBhk9WBUs2Wyo0QHfNQBrANYArAFYA7AGYA3AGoA1AGsA1gCsAVgDsAZgDcAagDUAawDWAKwBWAOwBmANwBqANQBrANYArAFYA7AGYA3AGoA1AGsA1gCsAVgDsAZgDcAagDUAawDWAKwBWAOwBmANwBqANQBrANYArAFYA7AGYA3AGoA1AGsA1gCsAVgDsAZgDcAagDUAawDWAKwBWAOwBmANwBqANQBrANYArAFYA7AGYA3AGoA1AGsA1gCsAVgDsAZgDcAagDUAawDWAKwBWAOwBmANwBqANQBrANYArAFYA7AGYA3AGoA1AGsA1gCsAVgDsAZgDcAagDUAawDWAKwBWAOwBmANwBqANQBrANYArAFYA7AGYAeU6UsysMvN4wAAAABJRU5ErkJggg==";
@@ -95,7 +96,7 @@ function board(part, depth, id) {
   })]);
   const butts = spec.faces.flatMap((face, i) => {
     const code = part.edges?.[face], edge = EDGES[code];
-    return edge ? [group("Butt", text("Mat", edge[0]), real("Thick", edge[1]), small("Elem", i), text("Sign", code),
+    return edge ? [group("Butt", text("Mat", edge[0]), real("Thick", edge[1]), real("Width", EDGE_WIDTH), small("Elem", i), text("Sign", code),
       real("Overhung", 0), real("Allowance", edge[1]), flag("Clip", true))] : [];
   });
   const [x, y, z] = spec.shift(pl.min, t);
