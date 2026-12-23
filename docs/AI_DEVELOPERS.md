@@ -38,6 +38,7 @@
   modules: [{ index, name, status, width, height, depth, parts }],   // лише якщо модулів кілька
   parts: [Part],                           // ЄДИНИЙ список деталей
   sections: [{ id, module, x_mm, y_mm, z_mm, size_x_mm, size_y_mm, size_z_mm }],  // порожні комірки
+  fittings: [{ id, kind: "rod" | "drawers", section, module, x_mm, width_mm, z_mm, count, height_mm, depth_mm }],  // штанги й шухляди: що і де, НЕ деталі
   geometryCheck: { ok, errors: [{ code, parts, message }] },
   bazis: { status: "DRAFT_CODE" | "PREVIEW_CODE_READY" | ..., script, productionReady: false }
 }

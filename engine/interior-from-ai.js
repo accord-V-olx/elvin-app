@@ -9,7 +9,9 @@
 //     shelf_front_setback_mm: number | null,
 //     sections: [                        // left -> right
 //       { width_mm, openings: [          // bottom -> top
-//           { height_mm, subsections: [ { width_mm } ] }  // optional split of one opening
+//           { height_mm, subsections: [ { width_mm } ],   // optional split of one opening
+//             content: "empty" | "rod" | "drawers",
+//             rod_from_top_mm, drawers_count }
 //       ] }
 //     ]
 //   }
@@ -19,11 +21,18 @@
 // null stays null, and the Engine asks about it.
 // ============================================================
 
+// Rod / drawers of one opening; nothing is added for an empty one.
+function contentOf(o) {
+  if (o?.content === "rod") return { content: "rod", rod_from_top_mm: o.rod_from_top_mm ?? null };
+  if (o?.content === "drawers") return { content: "drawers", drawers_count: o.drawers_count ?? null };
+  return {};
+}
+
 function opening(o) {
   const subs = Array.isArray(o?.subsections) ? o.subsections : [];
   return subs.length >= 2
-    ? { size_mm: o?.height_mm ?? null, split: "vertical", cells: subs.map(s => ({ size_mm: s?.width_mm ?? null })) }
-    : { size_mm: o?.height_mm ?? null };
+    ? { size_mm: o?.height_mm ?? null, split: "vertical", cells: subs.map(s => ({ size_mm: s?.width_mm ?? null })), ...contentOf(o) }
+    : { size_mm: o?.height_mm ?? null, ...contentOf(o) };
 }
 
 function section(s) {

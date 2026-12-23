@@ -19,6 +19,8 @@ const nullableEnum = values => ({
 const TOP_TYPES = nullableEnum(["inset", "overlay"]);
 const BOTTOM_TYPES = nullableEnum(["inset", "full_width"]);
 const SIDE_PANELS = nullableEnum(["full_height", "on_bottom"]);
+// What stands in an opening besides shelves.
+export const OPENING_CONTENTS = ["empty", "rod", "drawers"];
 
 const INTERIOR_SCHEMA = {
   type: ["object", "null"],
@@ -40,6 +42,9 @@ const INTERIOR_SCHEMA = {
               additionalProperties: false,
               properties: {
                 height_mm: nullableNumber,
+                content: { type: "string", enum: OPENING_CONTENTS },
+                rod_from_top_mm: nullableNumber,
+                drawers_count: nullableNumber,
                 subsections: {
                   type: "array",
                   items: {
@@ -50,7 +55,7 @@ const INTERIOR_SCHEMA = {
                   }
                 }
               },
-              required: ["height_mm", "subsections"]
+              required: ["height_mm", "content", "rod_from_top_mm", "drawers_count", "subsections"]
             }
           }
         },
@@ -103,13 +108,15 @@ const MODULE_SCHEMA = {
     height_mm: nullableNumber,
     depth_mm: nullableNumber,
     furniture_type: { type: ["string", "null"] },
+    material: { type: ["string", "null"] },
+    facade_material: { type: ["string", "null"] },
     top_type: TOP_TYPES,
     bottom_type: BOTTOM_TYPES,
     side_panels: SIDE_PANELS,
     interior: INTERIOR_SCHEMA,
     facades_layout: FACADES_LAYOUT_SCHEMA
   },
-  required: ["name", "width_mm", "height_mm", "depth_mm", "furniture_type", "top_type", "bottom_type", "side_panels", "interior", "facades_layout"]
+  required: ["name", "width_mm", "height_mm", "depth_mm", "furniture_type", "material", "facade_material", "top_type", "bottom_type", "side_panels", "interior", "facades_layout"]
 };
 
 export const RESPONSE_SCHEMA = {
@@ -166,6 +173,19 @@ export const RESPONSE_SCHEMA = {
           type: ["string", "null"]
         },
 
+        // Other materials of the same order; null = not stated on the drawing.
+        facade_material: {
+          type: ["string", "null"]
+        },
+
+        facade_thickness_mm: {
+          type: ["number", "null"]
+        },
+
+        back_material: {
+          type: ["string", "null"]
+        },
+
         material_thickness_mm: {
           type: ["number", "null"]
         },
@@ -216,6 +236,9 @@ export const RESPONSE_SCHEMA = {
         "sections_description",
         "material",
         "back_panel",
+        "facade_material",
+        "facade_thickness_mm",
+        "back_material",
         "material_thickness_mm",
         "construction",
         "modules"

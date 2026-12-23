@@ -22,6 +22,12 @@
 //   shelf_front_setback_mm — shelves are recessed from the carcass front
 //   by this value (from the drawing); partitions keep full depth.
 //
+// Optional on an empty cell:
+//   content: "rod", rod_from_top_mm      — clothes rod, distance from the panel above
+//   content: "drawers", drawers_count    — drawers
+// Rods and drawer boxes are not panels with confirmed factory rules, so they
+// are returned in `fittings` (what and where) and never as parts.
+//
 // Part names follow the factory BAZIS convention (ST_SR, POLKA);
 // names may repeat, IDs are unique.
 //
@@ -60,25 +66,48 @@ function fmt(n) {
  * @param {Object} interior  construction.interior
  * @param {Object} cell      inner carcass box {x0,x1,y0,y1,z0,z1}
  * @param {Object} panel     {thickness_mm, material}
- * @returns {{ok:boolean, parts:Array, sections:Array, errors:Array}}
+ * @returns {{ok:boolean, parts:Array, sections:Array, fittings:Array, errors:Array}}
  *   errors: [{field, question}] — ready to be shown to the technologist.
  */
 export function buildInterior(interior, cell, panel) {
   const parts = [];
   const sections = [];
+  const fittings = [];
   const errors = [];
   const t = panel.thickness_mm;
 
   if (!interior || typeof interior !== "object") {
     errors.push({ field: "construction.interior", question: "Не описано внутрішнє наповнення шафи (секції, полиці, перегородки)." });
-    return { ok: false, parts, sections, errors };
+    return { ok: false, parts, sections, fittings, errors };
   }
   if (!SUPPORTED_REFERENCES.includes(interior.size_reference)) {
     errors.push({
       field: "construction.interior.size_reference",
       question: "Розміри секцій на кресленні вказані у світлі (між деталями)? Інші способи відліку ще не підтримуються."
     });
-    return { ok: false, parts, sections, errors };
+    return { ok: false, parts, sections, fittings, errors };
+  }
+
+  function addFitting(node, box, path, label) {
+    const base = { section: path ? "S" + path : "S", x_mm: round2(box.x0), width_mm: round2(box.x1 - box.x0) };
+    const suffix = path ? "_" + path.replace(/\./g, "_") : "";
+    const height = box.z1 - box.z0;
+    if (node.content === "rod") {
+      const known = node.rod_from_top_mm !== null && node.rod_from_top_mm !== undefined;
+      const drop = Number(node.rod_from_top_mm);
+      if (known && !(drop > 0 && drop < height)) {
+        errors.push({ field: "construction.interior." + (path || "root") + ".rod_from_top_mm", question: "Штанга у " + label + ": відступ зверху " + fmt(drop) + " мм не вміщується у проріз висотою " + fmt(height) + " мм." });
+        return;
+      }
+      fittings.push({ id: "rod" + suffix, kind: "rod", ...base, z_mm: known ? round2(box.z1 - drop) : null });
+    } else if (node.content === "drawers") {
+      const n = Number(node.drawers_count);
+      if (!Number.isInteger(n) || n < 1) {
+        errors.push({ field: "construction.interior." + (path || "root") + ".drawers_count", question: "Скільки шухляд у " + label + "?" });
+        return;
+      }
+      fittings.push({ id: "drawers" + suffix, kind: "drawers", ...base, count: n, z_mm: round2(box.z0), height_mm: round2(height), depth_mm: round2(box.y1 - box.y0) });
+    }
   }
 
   function walk(node, box, path, depth, inherited) {
@@ -97,6 +126,10 @@ export function buildInterior(interior, cell, panel) {
     }
 
     const split = node.split ?? "none";
+    if (split !== "none" && node.content) {
+      errors.push({ field: "construction.interior." + (path || "root") + ".content", question: "У " + label + " є поділ на комірки: в якій саме з них " + (node.content === "rod" ? "штанга" : "шухляди") + "?" });
+      return;
+    }
     if (split === "none") {
       if (Array.isArray(node.cells) && node.cells.length) {
         errors.push({ field: "construction.interior." + (path || "root"), question: "Секція " + label + " має вкладені комірки, але не вказано напрямок поділу (вертикальний/горизонтальний)." });
@@ -107,6 +140,7 @@ export function buildInterior(interior, cell, panel) {
         x_mm: round2(box.x0), y_mm: round2(box.y0), z_mm: round2(box.z0),
         size_x_mm: round2(box.x1 - box.x0), size_y_mm: round2(box.y1 - box.y0), size_z_mm: round2(box.z1 - box.z0)
       });
+      if (node.content) addFitting(node, box, path, label);
       return;
     }
 
@@ -182,6 +216,6 @@ export function buildInterior(interior, cell, panel) {
 
   walk(interior, cell, "", 0, 0);
   return errors.length
-    ? { ok: false, parts: [], sections: [], errors }
-    : { ok: true, parts, sections, errors };
+    ? { ok: false, parts: [], sections: [], fittings: [], errors }
+    : { ok: true, parts, sections, fittings, errors };
 }

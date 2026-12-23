@@ -25,7 +25,7 @@ import { applyEdging } from "./edging.js";
 import { computeMounts } from "./mounting.js";
 import { buildFillers } from "./fillers.js";
 
-export const WARDROBE_ENGINE_VERSION = "1.8.1-fillers-200";
+export const WARDROBE_ENGINE_VERSION = "1.9.0-materials-rods";
 
 // ============================================================
 // HELPERS
@@ -59,15 +59,23 @@ function isFacadesAbsent(data) {
   return /^(немає|відсутні|без|none|no|absent)$/i.test(String(data.facades||"").trim()) || /^(none|no_facades|absent)$/i.test(String(c.facade_type||"").trim());
 }
 
+// Facades: own material / thickness from the order, otherwise the carcass board.
+const facadeMaterial = data => data.facadeMaterial || data.material;
+const facadeThickness = data => data.facadeThickness || (facadeThicknessUnknown(data) ? null : data.materialThickness);
+// MDF thickness depends on the project (rules materials.facade): never assumed.
+function facadeThicknessUnknown(data) {
+  return !data.facadeThickness && /мдф|mdf/i.test(String(data.facadeMaterial || "")) && !/мдф|mdf/i.test(String(data.material || ""));
+}
+
 // Factory rule depth.overallDepthIncludesFacade: when the drawing gives the
 // depth WITH the facade, carcass depth = overall - facade thickness - clearance.
-// Facades are made from the carcass material (same thickness as in buildFacades).
+// Same facade thickness as in buildFacades.
 function applyFacadeDepth(data) {
   const c = data.construction || {};
   const rule = WARDROBE_RULES.depth?.overallDepthIncludesFacade;
   if (c.depth_includes_facade !== true || !rule || !data.depth) return [];
   if (isFacadesAbsent(data)) return ["Глибина вказана з фасадом, але фасадів немає: глибина корпусу = " + data.depth + " мм."];
-  const t = data.materialThickness, gap = rule.adjustmentClearanceMm ?? 2;
+  const t = facadeThickness(data), gap = rule.adjustmentClearanceMm ?? 2;
   if (!t) return [];
   const overall = data.depth;
   data.overallDepth = overall;
@@ -181,6 +189,11 @@ function normalizeAnalysis(analysis = {}) {
       project.material_thickness ??
       project.material_thickness_mm
     ),
+
+    // Other materials of the order; null = same as the carcass / plain HDF.
+    facadeMaterial: String(analysis.facadeMaterial ?? project.facade_material ?? "").trim() || null,
+    facadeThickness: positiveNumber(analysis.facadeThickness ?? project.facade_thickness_mm),
+    backMaterial: String(analysis.backMaterial ?? project.back_material ?? "").trim() || null,
 
     // --------------------------------------------------------
     // SECTIONS / INTERNAL CONSTRUCTION
@@ -347,6 +360,7 @@ function validateRequiredData(data) {
       ["side_panels", "Не визначена схема боковин."]
     ];
     if (!backAbsent) requiredConstruction.push(["back_panel_type","Не визначений спосіб встановлення задньої стінки."]);
+    if (!facadesAbsent && facadeThicknessUnknown(data)) addMissing(missing, "facadeThickness", "Яка товщина фасадів з «" + data.facadeMaterial + "», мм?");
     if (!facadesAbsent) requiredConstruction.push(["facade_type","Не визначений тип фасадів."]);
     for (const [field, question] of requiredConstruction) {
       if (!hasValue(c[field])) addMissing(missing, `construction.${field}`, question);
@@ -402,7 +416,7 @@ function buildGrooveBack(data, parts) {
     id: "back", name: "TYL", type: "back", role: "back", qty: 1,
     x_mm: x0, y_mm: back - grooveSetback(data), z_mm: z0,
     size_x_mm: (r.x_mm + into) - x0, size_y_mm: paz.panelThicknessMm, size_z_mm: z1 - z0,
-    thickness_mm: paz.panelThicknessMm, material: "ХДФ", edges: null,
+    thickness_mm: paz.panelThicknessMm, material: data.backMaterial || "ХДФ", edges: null,
     fits_into: ["side_left", "side_right", "bottom"]
   };
 }
@@ -445,7 +459,7 @@ function buildOverlayBack(data, parts) {
   const z1 = top.z_mm + top.size_z_mm - off.top;
   const sheet = (id, x0, x1) => ({ id, name: "TYL", type: "back", role: "back", qty: 1,
     x_mm: x0, y_mm: back, z_mm: z0, size_x_mm: x1 - x0, size_y_mm: rule.thicknessMm,
-    size_z_mm: z1 - z0, thickness_mm: rule.thicknessMm, material: "ХДФ", edges: null, outside_envelope_allowed: true });
+    size_z_mm: z1 - z0, thickness_mm: rule.thicknessMm, material: data.backMaterial || "ХДФ", edges: null, outside_envelope_allowed: true });
   const single = sheet("back", off.left, data.width - off.left);
   // Too big for one sheet -> one sheet per section (confirmed 2026-10-18,
   // as in the factory reference script): each sheet = clear section width.
@@ -476,7 +490,7 @@ function buildDspBack(data, parts) {
   return { id: "back", name: "ST_TYL", type: "back", role: "back", qty: 1,
     x_mm: l.x_mm + l.size_x_mm, y_mm: back - t, z_mm: b.z_mm + b.size_z_mm,
     size_x_mm: r.x_mm - (l.x_mm + l.size_x_mm), size_y_mm: t, size_z_mm: top.z_mm - (b.z_mm + b.size_z_mm),
-    thickness_mm: t, material: data.material, edges: null };
+    thickness_mm: t, material: data.backMaterial || data.material, edges: null };
 }
 const dspBackSetback = data => {
   const rule = WARDROBE_RULES.backPanel?.dspBack || {};
@@ -651,7 +665,11 @@ function buttLines(v, part) {
 
 // draft = incomplete geometry: the code is still generated so the
 // technologist can open it in BAZIS, but every gap is listed on top.
-function generateBazisScript(data, parts, draft = null, machining = []) {
+const fittingText = f => (f.module ? "модуль " + f.module + ", " : "") + "секція " + f.section + ": " + (f.kind === "rod"
+  ? "штанга " + f.width_mm + " мм" + (f.z_mm === null ? ", висота не вказана" : ", на висоті " + f.z_mm + " мм від підлоги")
+  : "шухляди " + f.count + " шт., проріз " + f.width_mm + "×" + f.height_mm + "×" + f.depth_mm + " мм");
+
+function generateBazisScript(data, parts, draft = null, machining = [], fittings = []) {
   if (!parts.length) return null;
 
   const comment = text => "//   - " + String(text).replace(/[\r\n]+/g, " ");
@@ -663,6 +681,7 @@ function generateBazisScript(data, parts, draft = null, machining = []) {
          "// Не вистачає / потребує уточнення:",
          ...draft.missing.map(m => comment(m.question || m.field))]
       : ["// Generated only from confirmed Wardrobe Engine geometry."]),
+    ...(fittings.length ? ["// Додати вручну (у коді цього немає):", ...fittings.map(f => comment(fittingText(f)))] : []),
     "",
     "function moveMin(obj, x, y, z) {",
     "  obj.Build();",
@@ -736,8 +755,8 @@ function generateBazisScript(data, parts, draft = null, machining = []) {
   return lines.join("\n");
 }
 
-export function buildBazisPlan(data, parts, machining, draft = null) {
-  const script = generateBazisScript(data, parts, draft, machining);
+export function buildBazisPlan(data, parts, machining, draft = null, fittings = []) {
+  const script = generateBazisScript(data, parts, draft, machining, fittings);
   return {
     status: !script ? "WAITING_FOR_PART_GEOMETRY" : draft ? "DRAFT_CODE" : "PREVIEW_CODE_READY",
     projectName: data.projectName,
@@ -813,6 +832,7 @@ export function buildWardrobe(confirmedAnalysis = {}) {
   const c = data.construction || {};
   const interiorMissing = [];
   let sections = null;
+  let fittings = [];
   const hasTree = c.interior !== undefined && c.interior !== null;
   const hasList = Array.isArray(c.internal_panels) && c.internal_panels.length > 0;
   if (hasTree && hasList) {
@@ -828,6 +848,7 @@ export function buildWardrobe(confirmedAnalysis = {}) {
       if (layout.ok) {
         parts.push(...layout.parts);
         sections = layout.sections;
+        fittings = layout.fittings;
       } else {
         interiorMissing.push(...layout.errors);
       }
@@ -870,10 +891,18 @@ export function buildWardrobe(confirmedAnalysis = {}) {
       // A top that overhangs the carcass (chest) stays visible above the facades.
       const zoneTop = topFrontOverhang(data) > 0 ? tp.z_mm : tp.z_mm + tp.size_z_mm;
       const res = buildFacades(c.facades_layout, { x0: 0, x1: data.width, z0: b.z_mm, z1: zoneTop, yFront: sl.y_mm },
-        { thickness_mm: data.materialThickness, material: data.material, gaps: overlay.preferredGapsMm, floating: overlay.floatingGapMm });
+        { thickness_mm: facadeThickness(data), material: facadeMaterial(data), gaps: overlay.preferredGapsMm, floating: overlay.floatingGapMm });
       if (res.ok) { parts.push(...res.parts); facadesModelled = true; }
       else interiorMissing.push(...res.errors);
     }
+  }
+
+  // Drawer fronts are built from the layout, but there are no confirmed factory
+  // rules for the boxes yet: say so instead of silently leaving them out.
+  const drawerFronts = parts.filter(p => p.role === "facade" && p.kind === "drawer").length;
+  const drawerCount = Math.max(drawerFronts, fittings.filter(f => f.kind === "drawers").reduce((n, f) => n + f.count, 0));
+  if (drawerCount) {
+    interiorMissing.push({field:"geometry.drawer_boxes",question:"Ящики шухляд (" + drawerCount + " шт.) Elvin ще не будує: немає правил фабрики. Додайте їх у BAZIS."});
   }
 
   const plinth = buildPlinth(data, parts);
@@ -937,12 +966,12 @@ export function buildWardrobe(confirmedAnalysis = {}) {
     return {
       ok: false, status: "GEOMETRY_INCOMPLETE", engineVersion: WARDROBE_ENGINE_VERSION,
       message: "Геометрія часткова: не можна позначати замовлення готовим до BAZIS.",
-      missing: geometryMissing, warnings: [...materialWarnings(data), ...(data.depthNotes || [])], project: data, parts, sections, geometryCheck,
-      machining: buildMachining(parts), bazis: buildBazisPlan(data, parts, buildMachining(parts), { missing: geometryMissing })
+      missing: geometryMissing, warnings: [...materialWarnings(data), ...(data.depthNotes || [])], project: data, parts, sections, fittings, geometryCheck,
+      machining: buildMachining(parts), bazis: buildBazisPlan(data, parts, buildMachining(parts), { missing: geometryMissing }, fittings)
     };
   }
   const machining = buildMachining(parts);
-  const bazis = buildBazisPlan(data, parts, machining);
+  const bazis = buildBazisPlan(data, parts, machining, null, fittings);
 
   return {
     ok: true,
@@ -957,6 +986,9 @@ export function buildWardrobe(confirmedAnalysis = {}) {
     warnings: [...materialWarnings(data), ...(data.depthNotes || [])],
 
     sections,
+
+    // Rods and drawers: what and where, not panels.
+    fittings,
 
     geometryCheck,
 

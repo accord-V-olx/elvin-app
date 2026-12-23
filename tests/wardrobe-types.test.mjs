@@ -386,7 +386,10 @@ test("facades in the Engine: chest top stays above the facades; BAZIS gets verti
     construction: { side_panels: "full_height", bottom_type: "inset", top_type: "overlay", plinth_height_mm: 0, facade_type: "overlay",
       facades_layout: { columns: [0, 1].map(() => ({ width_mm: null, rows: [{ height_mm: 312, kind: "drawer" }, { height_mm: 312, kind: "drawer" }, { height_mm: 324, kind: "drawer" }] })) } },
     interior: { size_reference: "clear", split: "vertical", cells: [{ size_mm: 873 }, { size_mm: 873 }] } }));
-  assert.equal(r.status, "READY", JSON.stringify(r.missing));
+  // The fronts are built, the drawer boxes are not (no factory rules yet): never READY without them.
+  assert.equal(r.status, "GEOMETRY_INCOMPLETE");
+  assert.deepEqual(r.missing.map(m => m.field), ["geometry.drawer_boxes"]);
+  assert.match(r.missing[0].question, /6 шт/);
   const f = r.parts.filter(p => p.role === "facade");
   assert.equal(f.length, 6);
   assert.ok(f.every(p => p.size_x_mm === 896 && p.y_mm === 20 - 18));
